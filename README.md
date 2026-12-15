@@ -1,0 +1,2 @@
+# EdupredictAI
+Smart learning 
