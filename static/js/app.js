@@ -1,0 +1,1 @@
+const input=document.querySelector('#search'); if(input) input.addEventListener('input',()=>{document.querySelectorAll('#student-table tbody tr').forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(input.value.toLowerCase())})});

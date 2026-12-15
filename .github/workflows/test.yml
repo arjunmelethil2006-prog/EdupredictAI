@@ -1,0 +1,19 @@
+name: Django checks and tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DB_ENGINE: sqlite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y default-libmysqlclient-dev pkg-config
+      - run: pip install -r requirements.txt
+      - run: python -m ml.generate
+      - run: python -m ml.train
+      - run: python manage.py makemigrations core
+      - run: python manage.py check
+      - run: python manage.py test
