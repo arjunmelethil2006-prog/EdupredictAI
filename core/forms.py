@@ -5,7 +5,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from .models import Classroom, Profile, AcademicRecord, Intervention
+from .models import Classroom, Profile, AcademicRecord, Intervention, ClassEvent
 
 class EmailLoginForm(AuthenticationForm):
     username = forms.EmailField(label='Email ID', max_length=254, widget=forms.EmailInput(attrs={'autocomplete':'email','autofocus':True}))
@@ -91,3 +91,15 @@ class InterventionForm(forms.ModelForm):
         model=Intervention
         fields=['message']
         widgets={'message':forms.Textarea(attrs={'rows':3,'placeholder':'Share a supportive academic action plan…'})}
+
+class EventForm(forms.ModelForm):
+    class Meta:
+        model=ClassEvent
+        fields=['title','kind','due_date']
+        widgets={'due_date':forms.DateInput(attrs={'type':'date'})}
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model=User
+        fields=['first_name']
+        labels={'first_name':'Full name'}
