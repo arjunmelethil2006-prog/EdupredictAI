@@ -1,8 +1,11 @@
 (() => {
 const search=document.querySelector('#search'),global=document.querySelector('#global-search');
-function filter(value){document.querySelectorAll('#student-table tbody tr').forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(value.toLowerCase())});}
-if(search) search.addEventListener('input',()=>{if(global)global.value=search.value;filter(search.value)});
-if(global && search) global.addEventListener('input',()=>{search.value=global.value;filter(global.value);if(global.value)document.querySelector('#monitoring')?.scrollIntoView({block:'nearest'})});
+if(global && search) {
+  global.value=search.value;
+  global.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();search.value=global.value;search.form.requestSubmit();}
+  });
+}
 const sidebar=document.querySelector('#sidebar'),toggle=document.querySelector('.menu-toggle');
 if(toggle && sidebar){toggle.addEventListener('click',()=>{const open=sidebar.classList.toggle('open');toggle.setAttribute('aria-expanded',String(open))});sidebar.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{sidebar.classList.remove('open');toggle.setAttribute('aria-expanded','false')}));document.addEventListener('click',e=>{if(!sidebar.contains(e.target)&&!toggle.contains(e.target)){sidebar.classList.remove('open');toggle.setAttribute('aria-expanded','false')}})}
 document.querySelectorAll('.donut').forEach(d=>{let safe=Number(d.dataset.safe),attention=Number(d.dataset.attention),risk=Number(d.dataset.risk),total=safe+attention+risk;if(total){let a=safe/total*100,b=(safe+attention)/total*100;d.style.background='conic-gradient(#24a97e 0 '+a+'%,#e8ad3f '+a+'% '+b+'%,#e85168 '+b+'% 100%)'}});
