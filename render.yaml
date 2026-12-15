@@ -1,4 +1,4 @@
-# Free web hosting only. Supply an existing persistent MySQL database.
+# Free web service with external Neon PostgreSQL free plan.
 services:
   - type: web
     name: edupredict-ai
@@ -11,17 +11,9 @@ services:
       - key: DJANGO_DEBUG
         value: "0"
       - key: DB_ENGINE
-        value: mysql
-      - key: DB_HOST
+        value: postgres
+      - key: DATABASE_URL
         sync: false
-      - key: DB_NAME
-        sync: false
-      - key: DB_USER
-        sync: false
-      - key: DB_PASSWORD
-        sync: false
-      - key: DB_PORT
-        value: "3306"
       - key: DJANGO_SUPERUSER_USERNAME
         sync: false
       - key: DJANGO_SUPERUSER_PASSWORD
