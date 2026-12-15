@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.db import transaction, IntegrityError
 from django.views.decorators.http import require_POST
 from .models import Profile, Classroom, AcademicRecord, Intervention, AcademicSnapshot, ClassEvent
-from .forms import RegistrationForm, AcademicForm, ClassroomForm, RuleForm, InterventionForm, EventForm, ProfileForm
+from .forms import RegistrationForm, AcademicForm, ClassroomForm, RuleForm, InterventionForm, EventForm, ProfileForm, AttendanceForm, MarksForm
 from .prediction import predict, forecast, metrics
 
 def role(user):
@@ -204,17 +204,19 @@ def edit_record(request,pk):
     if role(request.user)!='teacher': return HttpResponseForbidden()
     student=get_object_or_404(students_for(request.user),pk=pk)
     record=getattr(student,'academic',None) or AcademicRecord(student=student)
-    form=AcademicForm(request.POST or None,instance=record)
+    mode=request.GET.get('mode','all')
+    form_class={'attendance':AttendanceForm,'marks':MarksForm}.get(mode,AcademicForm)
+    form=form_class(request.POST or None,instance=record)
     if request.method=='POST' and form.is_valid():
-        if form.cleaned_data['conducted']>student.profile.classroom.planned_classes:
-            form.add_error('conducted','Cannot exceed the planned classes. Ask admin to update the class plan.')
+        if form.cleaned_data.get('conducted',record.conducted)>student.profile.classroom.planned_classes:
+            form.add_error('conducted' if 'conducted' in form.fields else None,'Cannot exceed the planned classes. Ask admin to update the class plan.')
         else:
             with transaction.atomic():
                 saved=form.save()
                 AcademicSnapshot.objects.create(student=student,recorded_by=request.user,conducted=saved.conducted,attended=saved.attended,internal=saved.internal,assignment=saved.assignment)
             messages.success(request,'Academic record saved. Risk recalculated.')
             return redirect('dashboard')
-    return render(request,'core/form.html',{'role':'teacher','form':form,'heading':f'Update academics — {student.get_full_name() or student.username}'})
+    return render(request,'core/form.html',{'role':'teacher','form':form,'heading':f'Update {mode if mode in ("attendance","marks") else "academics"} — {student.get_full_name() or student.email}'})
 
 @login_required
 def intervention(request,pk):
@@ -224,3 +226,13 @@ def intervention(request,pk):
     if request.method=='POST' and form.is_valid():
         note=form.save(commit=False); note.student=student; note.teacher=request.user; note.save(); messages.success(request,'Support note shared with student and approved parent.'); return redirect('dashboard')
     return render(request,'core/form.html',{'role':'teacher','form':form,'heading':f'Support note — {student.get_full_name() or student.username}'})
+
+@login_required
+@require_POST
+def teacher_status(request,pk):
+    if role(request.user)!='admin': return HttpResponseForbidden()
+    teacher=get_object_or_404(Profile,pk=pk,role='teacher')
+    teacher.approved=request.POST.get('approved')=='1'
+    teacher.save(update_fields=['approved'])
+    messages.success(request,'Teacher access updated.')
+    return redirect('teachers')
