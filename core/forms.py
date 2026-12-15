@@ -4,21 +4,32 @@ from django.contrib.auth.models import User
 from .models import Classroom, Profile, AcademicRecord, Intervention
 
 class RegistrationForm(UserCreationForm):
-    first_name=forms.CharField(max_length=150,label='Full name')
-    email=forms.EmailField(required=True)
-    role=forms.ChoiceField(choices=Profile.ROLES)
-    classroom=forms.ModelChoiceField(queryset=Classroom.objects.all())
-    child_username=forms.CharField(required=False,help_text='Parents only: enter your child’s registered username.')
+    first_name = forms.CharField(max_length=150, label='Full name')
+    email = forms.EmailField(required=False, label='Email (optional)')
+    role = forms.ChoiceField(choices=[('', 'Choose your role')] + Profile.ROLES)
+    classroom = forms.ModelChoiceField(queryset=Classroom.objects.all(), required=False, empty_label='Choose your class')
+    child_username = forms.CharField(required=False, label='Student username', max_length=150)
     class Meta:
-        model=User
-        fields=['username','first_name','email','role','classroom','child_username','password1','password2']
+        model = User
+        fields = ['role', 'first_name', 'username', 'classroom', 'child_username', 'email', 'password1', 'password2']
+
     def clean(self):
-        data=super().clean()
-        if data.get('role')=='parent':
-            child=User.objects.filter(username=data.get('child_username'),profile__role='student',profile__classroom=data.get('classroom')).first()
-            if not child: self.add_error('child_username','Enter a registered student username in this class.')
-            else: data['child']=child
-        elif data.get('child_username'): self.add_error('child_username','Only parents should complete this field.')
+        data = super().clean()
+        selected = data.get('role')
+        if selected == 'parent':
+            child = User.objects.select_related('profile__classroom').filter(
+                username=data.get('child_username', '').strip(), profile__role='student'
+            ).first()
+            if not child:
+                self.add_error('child_username', 'Enter your child’s registered student username.')
+            else:
+                data['child'] = child
+                data['classroom'] = child.profile.classroom
+        elif selected in ('teacher', 'student'):
+            if not data.get('classroom'):
+                self.add_error('classroom', 'Choose your class.')
+            if data.get('child_username'):
+                self.add_error('child_username', 'Only parents should enter a student username.')
         return data
 
 class AcademicForm(forms.ModelForm):
