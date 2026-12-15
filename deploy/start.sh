@@ -19,5 +19,6 @@ until python manage.py migrate --noinput; do
   if [ "$attempt" -ge 6 ]; then exit 1; fi
   sleep 5
 done
+python manage.py seed_semesters
 python manage.py bootstrap_admin
 exec gunicorn edupredict.wsgi:application --bind "0.0.0.0:${PORT:-10000}" --workers 1 --threads 2 --timeout 120
