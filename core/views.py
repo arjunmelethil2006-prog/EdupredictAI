@@ -3,7 +3,7 @@ from django.contrib.auth.models import User
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponseForbidden
 from django.contrib import messages
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.views.decorators.http import require_POST
 from .models import Profile, Classroom, AcademicRecord, Intervention
 from .forms import RegistrationForm, AcademicForm, ClassroomForm, RuleForm, InterventionForm
@@ -18,11 +18,18 @@ def register(request):
     if request.user.is_authenticated: return redirect('dashboard')
     form=RegistrationForm(request.POST or None)
     if request.method=='POST' and form.is_valid():
-        with transaction.atomic():
-            user=form.save()
-            Profile.objects.create(user=user,role=form.cleaned_data['role'],classroom=form.cleaned_data['classroom'],child=form.cleaned_data.get('child'))
-        messages.success(request,'Account created. Sign in to check your approval status.')
-        return redirect('login')
+        try:
+            with transaction.atomic():
+                user=form.save()
+                Profile.objects.create(user=user,role=form.cleaned_data['role'],classroom=form.cleaned_data['classroom'],child=form.cleaned_data.get('child'))
+        except IntegrityError:
+            if User.objects.filter(email__iexact=form.cleaned_data['email']).exists():
+                form.add_error('email','An account already uses this email.')
+            else:
+                raise
+        else:
+            messages.success(request,'Account created. Sign in to check your approval status.')
+            return redirect('login')
     return render(request,'registration/register.html',{'form':form})
 
 def students_for(user):
