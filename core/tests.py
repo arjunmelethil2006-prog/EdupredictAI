@@ -1,7 +1,7 @@
 from django.test import TestCase
 from django.contrib.auth.models import User
 from django.urls import reverse
-from .models import Classroom,Profile,AcademicRecord
+from .models import Classroom,Profile,AcademicRecord,AcademicSnapshot,ClassEvent
 from .prediction import forecast
 
 class AccessTests(TestCase):
@@ -75,3 +75,37 @@ class AccessTests(TestCase):
         call_command('seed_semesters')
         self.assertEqual(Classroom.objects.count(),24)
         self.assertEqual(str(Classroom.objects.get(course='BSc Computer Science',semester=6)),'CS6')
+
+    def test_record_update_creates_history(self):
+        self.client.force_login(self.t)
+        response=self.client.post(reverse('edit_record',args=[self.s.pk]),{'conducted':40,'attended':32,'internal':30,'assignment':15})
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(AcademicSnapshot.objects.filter(student=self.s,recorded_by=self.t).count(),1)
+        response=self.client.get(reverse('dashboard'))
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.context['chart']['attendance'],[80.0])
+    def test_reports_are_scoped(self):
+        self.client.force_login(self.t)
+        self.s.first_name='Visible student';self.s.save()
+        self.other.first_name='Private student';self.other.save()
+        response=self.client.get(reverse('report'))
+        self.assertContains(response,'Visible student')
+        self.assertNotContains(response,'Private student')
+    def test_event_permissions(self):
+        self.client.force_login(self.t)
+        response=self.client.post(reverse('events'),{'title':'Maths internal exam','kind':'exam','due_date':'2027-01-10'})
+        self.assertEqual(response.status_code,302)
+        event=ClassEvent.objects.get(title='Maths internal exam')
+        self.assertEqual(event.classroom,self.a)
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(reverse('events')),'Maths internal exam')
+        self.client.force_login(self.p)
+        self.assertContains(self.client.get(reverse('events')),'Maths internal exam')
+        self.assertEqual(self.client.post(reverse('delete_event',args=[event.pk])).status_code,403)
+    def test_admin_dashboard_and_teacher_directory(self):
+        admin=User.objects.create_superuser('admin',email='admin@example.com',password='testing-only-password')
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(reverse('dashboard')).status_code,200)
+        self.assertEqual(self.client.get(reverse('teachers')).status_code,200)
+        self.client.force_login(self.s)
+        self.assertEqual(self.client.get(reverse('teachers')).status_code,403)
