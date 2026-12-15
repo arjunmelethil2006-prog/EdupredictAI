@@ -42,3 +42,25 @@ class AccessTests(TestCase):
         for user in (self.t,self.s,self.p):
             self.client.force_login(user)
             self.assertEqual(self.client.get(reverse('dashboard')).status_code,200)
+
+    def test_simple_student_registration(self):
+        response=self.client.post(reverse('register'), {'role':'student','first_name':'New Student','username':'newstudent','classroom':self.a.pk,'password1':'Long-Unusual!5821','password2':'Long-Unusual!5821'})
+        self.assertEqual(response.status_code,302)
+        profile=Profile.objects.get(user__username='newstudent')
+        self.assertEqual(profile.classroom,self.a)
+        self.assertFalse(profile.approved)
+    def test_parent_class_auto_selected(self):
+        response=self.client.post(reverse('register'), {'role':'parent','first_name':'New Parent','username':'newparent','child_username':self.s.username,'password1':'Long-Unusual!5821','password2':'Long-Unusual!5821'})
+        self.assertEqual(response.status_code,302)
+        profile=Profile.objects.get(user__username='newparent')
+        self.assertEqual(profile.classroom,self.a)
+        self.assertEqual(profile.child,self.s)
+        self.assertFalse(profile.approved)
+    def test_teacher_requires_class(self):
+        response=self.client.post(reverse('register'), {'role':'teacher','first_name':'New Teacher','username':'newteacher','password1':'Long-Unusual!5821','password2':'Long-Unusual!5821'})
+        self.assertEqual(response.status_code,200)
+        self.assertFalse(User.objects.filter(username='newteacher').exists())
+    def test_parent_requires_valid_student(self):
+        response=self.client.post(reverse('register'), {'role':'parent','first_name':'New Parent','username':'badparent','child_username':self.t.username,'password1':'Long-Unusual!5821','password2':'Long-Unusual!5821'})
+        self.assertEqual(response.status_code,200)
+        self.assertFalse(User.objects.filter(username='badparent').exists())
