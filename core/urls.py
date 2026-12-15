@@ -4,3 +4,5 @@ urlpatterns=[path('',views.dashboard,name='dashboard'),path('register/',views.re
 urlpatterns += [path('report/',views.report,name='report'),path('events/',views.events,name='events'),path('events/<int:pk>/delete/',views.delete_event,name='delete_event'),path('profile/',views.profile_settings,name='profile_settings'),path('teachers/',views.teachers,name='teachers')]
 
 urlpatterns += [path('profile/password/',views.change_password,name='change_password')]
+
+urlpatterns += [path('teachers/<int:pk>/status/',views.teacher_status,name='teacher_status')]
