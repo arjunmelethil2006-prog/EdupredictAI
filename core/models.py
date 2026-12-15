@@ -47,3 +47,22 @@ class Intervention(models.Model):
     message=models.TextField(max_length=1000)
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta: ordering=['-created_at']
+
+class AcademicSnapshot(models.Model):
+    student=models.ForeignKey(User,on_delete=models.CASCADE,related_name='academic_history')
+    recorded_by=models.ForeignKey(User,on_delete=models.PROTECT)
+    conducted=models.PositiveIntegerField()
+    attended=models.PositiveIntegerField()
+    internal=models.DecimalField(max_digits=5,decimal_places=2,null=True,blank=True)
+    assignment=models.DecimalField(max_digits=5,decimal_places=2,null=True,blank=True)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta: ordering=['created_at','pk']
+
+class ClassEvent(models.Model):
+    classroom=models.ForeignKey(Classroom,on_delete=models.PROTECT,related_name='events')
+    teacher=models.ForeignKey(User,on_delete=models.PROTECT)
+    title=models.CharField(max_length=120)
+    kind=models.CharField(max_length=20,choices=[('exam','Exam'),('assignment','Assignment'),('class','Class event')])
+    due_date=models.DateField()
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta: ordering=['due_date','pk']
