@@ -4,9 +4,9 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from django.core.exceptions import ValidationError
 
 class Classroom(models.Model):
-    COURSE = [('BCA','BCA'),('BSc Computer Science','BSc Computer Science'),('BCom','BCom')]
+    COURSE = [('BCA','BCA'),('BSc Computer Science','BSc Computer Science'),('BCom','BCom'),('BBA','BBA')]
     course=models.CharField(max_length=40,choices=COURSE)
-    semester=models.PositiveSmallIntegerField(validators=[MinValueValidator(1),MaxValueValidator(8)])
+    semester=models.PositiveSmallIntegerField(validators=[MinValueValidator(1),MaxValueValidator(6)])
     target=models.PositiveSmallIntegerField(default=75,validators=[MinValueValidator(1),MaxValueValidator(100)])
     condonation_min=models.PositiveSmallIntegerField(default=65,validators=[MinValueValidator(0),MaxValueValidator(100)])
     planned_classes=models.PositiveIntegerField(default=120,validators=[MinValueValidator(1)])
@@ -16,7 +16,7 @@ class Classroom(models.Model):
     def clean(self):
         if self.condonation_min is not None and self.target is not None and self.condonation_min >= self.target:
             raise ValidationError('Condonation minimum must be below the regular attendance target.')
-    def __str__(self): return f'{self.course} · Semester {self.semester}'
+    def __str__(self): return f'{dict(BCom="BCOM", **{"BSc Computer Science":"CS"}).get(self.course,self.course)}{self.semester}'
 
 class Profile(models.Model):
     ROLES=[('teacher','Teacher'),('student','Student'),('parent','Parent')]
