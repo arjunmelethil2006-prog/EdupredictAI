@@ -103,3 +103,11 @@ class ProfileForm(forms.ModelForm):
         model=User
         fields=['first_name']
         labels={'first_name':'Full name'}
+
+class AttendanceForm(AcademicForm):
+    class Meta(AcademicForm.Meta):
+        fields=['conducted','attended']
+
+class MarksForm(AcademicForm):
+    class Meta(AcademicForm.Meta):
+        fields=['internal','assignment']
