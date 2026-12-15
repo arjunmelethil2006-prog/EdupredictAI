@@ -4,6 +4,8 @@ from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import User
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponseForbidden, HttpResponse
+from django.core.paginator import Paginator
+from urllib.parse import urlencode
 from django.utils import timezone
 from collections import defaultdict
 import csv
@@ -12,7 +14,7 @@ from django.db import transaction, IntegrityError
 from django.views.decorators.http import require_POST
 from .models import Profile, Classroom, AcademicRecord, Intervention, AcademicSnapshot, ClassEvent
 from .forms import RegistrationForm, AcademicForm, ClassroomForm, RuleForm, InterventionForm, EventForm, ProfileForm, AttendanceForm, MarksForm
-from .prediction import predict, forecast, metrics
+from .prediction import predict_many, forecast, metrics
 
 def role(user):
     if user.is_superuser: return 'admin'
@@ -52,10 +54,17 @@ def pending_for(user):
     if role(user)=='teacher': return qs.filter(classroom=user.profile.classroom,role__in=['student','parent'])
     return qs.none()
 
-def summary(student):
-    rec=getattr(student,'academic',None); c=student.profile.classroom
-    f=forecast(rec.conducted,rec.attended,c.planned_classes,c.target,c.condonation_min) if rec else None
-    return {'student':student,'record':rec,'risk':predict(rec),'forecast':f,'classroom':c}
+def summaries(students):
+    students=list(students)
+    records=[getattr(s,'academic',None) for s in students]
+    risks=predict_many(records)
+    result=[]
+    for student,rec,risk in zip(students,records,risks):
+        c=student.profile.classroom
+        f=forecast(rec.conducted,rec.attended,c.planned_classes,c.target,c.condonation_min) if rec else None
+        result.append({'student':student,'record':rec,'risk':risk,'forecast':f,'classroom':c})
+    return result
+
 
 def scoped_events(user):
     r=role(user)
@@ -94,7 +103,7 @@ def dashboard(request):
     students=students_for(request.user)
     selected_class=request.GET.get('semester','')
     if r=='admin' and selected_class.isdigit(): students=students.filter(profile__classroom_id=int(selected_class))
-    rows=[summary(s) for s in students]
+    rows=summaries(students.order_by('first_name','pk'))
     for row in rows: row['marks_pct']=mark_percent(row['record'])
     counts={k:sum(x['risk']['label']==k for x in rows) for k in ['At Risk','Needs Attention','Not at Risk']}
     scored=sum(counts.values())
@@ -103,6 +112,14 @@ def dashboard(request):
     ids=[x['student'].pk for x in rows]
     context={'role':r,'rows':rows,'total':len(rows),'at_risk':counts['At Risk'],'attention':counts['Needs Attention'],'safe':counts['Not at Risk'],'scored':scored,'unscored':len(rows)-scored,'risk_pct':round(100*counts['At Risk']/scored) if scored else 0,'attention_pct':round(100*counts['Needs Attention']/scored) if scored else 0,'safe_pct':round(100*counts['Not at Risk']/scored) if scored else 0,'average':round(sum(values)/len(values),1) if values else None,'average_marks':round(sum(marks)/len(marks),1) if marks else None,'pending_count':pending_for(request.user).count(),'teacher_count':Profile.objects.filter(role='teacher',approved=True).count() if r=='admin' else None,'metrics':metrics() if r=='admin' else {},'personal':rows[0] if r in ('student','parent') and rows else None,'chart':chart_data(ids),'recent':AcademicSnapshot.objects.filter(student_id__in=ids).select_related('student','recorded_by').order_by('-created_at')[:5],'events':scoped_events(request.user).filter(due_date__gte=timezone.localdate())[:5],'classes':Classroom.objects.all() if r=='admin' else [],'selected_class':selected_class,'top_students':sorted([x for x in rows if x['marks_pct'] is not None],key=lambda x:x['marks_pct'],reverse=True)[:5]}
     if r in ('student','parent') and rows: context['notes']=rows[0]['student'].interventions.select_related('teacher')[:10]
+    if r in ('admin','teacher'):
+        query=request.GET.get('q','').strip()[:150]
+        filtered=rows
+        if query:
+            needle=query.casefold()
+            filtered=[x for x in rows if needle in (' '.join([x['student'].get_full_name(),x['student'].email,str(x['classroom']),x['risk']['label']])).casefold()]
+        page=Paginator(filtered,50).get_page(request.GET.get('page'))
+        context.update(rows=page.object_list,page_obj=page,search_query=query,page_query=urlencode({'semester':selected_class,'q':query}))
     return render(request,'core/dashboard.html',context)
 
 @login_required
@@ -118,8 +135,8 @@ def report(request):
     def cell(value):
         value=str(value) if value is not None else ''
         return "'"+value if value.startswith(('=','+','-','@','\t','\r')) else value
-    for student in students:
-        item=summary(student); rec=item['record']; forecast_data=item['forecast']
+    for item in summaries(students):
+        student=item['student']; rec=item['record']; forecast_data=item['forecast']
         writer.writerow([cell(student.get_full_name()),cell(item['classroom']),round(rec.attendance,1) if rec and rec.attendance is not None else '',rec.internal if rec else '',rec.assignment if rec else '',item['risk']['label'],forecast_data['trend'] if forecast_data else ''])
     return response
 
