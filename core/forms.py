@@ -9,6 +9,10 @@ from .models import Classroom, Profile, AcademicRecord, Intervention
 
 class EmailLoginForm(AuthenticationForm):
     username = forms.EmailField(label='Email ID', max_length=254, widget=forms.EmailInput(attrs={'autocomplete':'email','autofocus':True}))
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['username'].max_length = 254
+        self.fields['username'].widget.attrs['maxlength'] = 254
     def clean(self):
         email = self.cleaned_data.get('username')
         password = self.cleaned_data.get('password')
