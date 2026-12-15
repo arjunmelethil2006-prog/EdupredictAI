@@ -1,9 +1,10 @@
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import User
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponseForbidden, HttpResponse
 from django.utils import timezone
-from django.db.models import Q
 from collections import defaultdict
 import csv
 from django.contrib import messages
@@ -154,6 +155,16 @@ def profile_settings(request):
     if request.method=='POST' and form.is_valid():
         form.save(); messages.success(request,'Profile updated.'); return redirect('profile_settings')
     return render(request,'core/profile.html',{'role':r,'form':form})
+
+@login_required
+def change_password(request):
+    form=PasswordChangeForm(request.user,request.POST or None)
+    if request.method=='POST' and form.is_valid():
+        user=form.save()
+        update_session_auth_hash(request,user)
+        messages.success(request,'Password changed.')
+        return redirect('profile_settings')
+    return render(request,'core/form.html',{'role':role(request.user),'form':form,'heading':'Change password'})
 
 @login_required
 def teachers(request):
