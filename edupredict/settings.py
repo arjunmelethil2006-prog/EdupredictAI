@@ -11,12 +11,23 @@ ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split('
 if os.getenv('RENDER_EXTERNAL_HOSTNAME'):
     ALLOWED_HOSTS.append(os.environ['RENDER_EXTERNAL_HOSTNAME'])
 CSRF_TRUSTED_ORIGINS = ['https://' + os.environ['RENDER_EXTERNAL_HOSTNAME']] if os.getenv('RENDER_EXTERNAL_HOSTNAME') else []
+if os.getenv('VERCEL') == '1':
+    if not os.getenv('DJANGO_SECRET_KEY'):
+        raise RuntimeError('Set DJANGO_SECRET_KEY in Vercel environment settings')
+    if not os.getenv('DATABASE_URL'):
+        raise RuntimeError('Set DATABASE_URL in Vercel environment settings')
+    DEBUG = False
+    for key in ('VERCEL_URL','VERCEL_PROJECT_PRODUCTION_URL','VERCEL_BRANCH_URL'):
+        host = os.getenv(key)
+        if host:
+            ALLOWED_HOSTS.append(host)
+            CSRF_TRUSTED_ORIGINS.append('https://' + host)
 INSTALLED_APPS = ['django.contrib.admin','django.contrib.auth','django.contrib.contenttypes','django.contrib.sessions','django.contrib.messages','django.contrib.staticfiles','core']
 MIDDLEWARE = ['django.middleware.security.SecurityMiddleware','whitenoise.middleware.WhiteNoiseMiddleware','django.contrib.sessions.middleware.SessionMiddleware','django.middleware.common.CommonMiddleware','django.middleware.csrf.CsrfViewMiddleware','django.contrib.auth.middleware.AuthenticationMiddleware','django.contrib.messages.middleware.MessageMiddleware','django.middleware.clickjacking.XFrameOptionsMiddleware']
 ROOT_URLCONF = 'edupredict.urls'
 TEMPLATES = [{'BACKEND':'django.template.backends.django.DjangoTemplates','DIRS':[BASE_DIR/'templates'],'APP_DIRS':True,'OPTIONS':{'context_processors':['django.template.context_processors.request','django.contrib.auth.context_processors.auth','django.contrib.messages.context_processors.messages']}}]
 WSGI_APPLICATION = 'edupredict.wsgi.application'
-if os.getenv('DB_ENGINE','mysql') == 'postgres':
+if os.getenv('DB_ENGINE','postgres' if os.getenv('VERCEL') == '1' else 'mysql') == 'postgres':
     import dj_database_url
     DATABASES = {'default': dj_database_url.parse(os.environ['DATABASE_URL'], conn_max_age=0, ssl_require=True)}
     DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
@@ -44,5 +55,5 @@ if not DEBUG:
     SESSION_COOKIE_SECURE=True
     CSRF_COOKIE_SECURE=True
     SECURE_SSL_REDIRECT=True
-    if os.getenv('RENDER') == 'true':
+    if os.getenv('RENDER') == 'true' or os.getenv('VERCEL') == '1':
         SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https')
