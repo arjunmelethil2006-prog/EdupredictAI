@@ -8,19 +8,18 @@
     {{ form.non_field_errors }}
     <div class="mb-3"><label for="{{ form.role.id_for_label }}">I am a</label>{{ form.role }}{{ form.role.errors }}</div>
     <div class="mb-3"><label for="{{ form.first_name.id_for_label }}">Full name</label>{{ form.first_name }}{{ form.first_name.errors }}</div>
-    <div class="mb-3"><label for="{{ form.username.id_for_label }}">Username</label>{{ form.username }}{{ form.username.errors }}</div>
-    <div class="mb-3" id="class-field"><label for="{{ form.classroom.id_for_label }}">Class</label>{{ form.classroom }}{{ form.classroom.errors }}{% if not form.classroom.field.queryset.exists %}<small class="text-secondary">Ask your admin to add your class first.</small>{% endif %}</div>
-    <div class="mb-3" id="child-field"><label for="{{ form.child_username.id_for_label }}">Child's username</label>{{ form.child_username }}{{ form.child_username.errors }}<small class="text-secondary">We will find your child's class automatically.</small></div>
+    <div class="mb-3"><label for="{{ form.email.id_for_label }}">Email ID</label>{{ form.email }}{{ form.email.errors }}</div>
+    <div class="mb-3" id="class-field"><label for="{{ form.classroom.id_for_label }}">Semester</label>{{ form.classroom }}{{ form.classroom.errors }}{% if not form.classroom.field.queryset.exists %}<small class="text-secondary">Ask your admin to add your semester first.</small>{% endif %}</div>
+    <div class="mb-3" id="child-field"><label for="{{ form.child_email.id_for_label }}">Child's email ID</label>{{ form.child_email }}{{ form.child_email.errors }}<small class="text-secondary">We will find your child's class automatically.</small></div>
     <div class="mb-3"><label for="{{ form.password1.id_for_label }}">Password</label>{{ form.password1 }}{{ form.password1.errors }}<small class="text-secondary">At least 8 characters. Avoid common passwords.</small></div>
     <div class="mb-3"><label for="{{ form.password2.id_for_label }}">Confirm password</label>{{ form.password2 }}{{ form.password2.errors }}</div>
-    <details class="mb-3" {% if form.email.errors %}open{% endif %}><summary class="text-secondary">Add email (optional)</summary><div class="mt-2"><label for="{{ form.email.id_for_label }}">Email</label>{{ form.email }}{{ form.email.errors }}</div></details>
     <button class="btn btn-primary w-100 py-2" type="submit">Create account</button>
   </form>
   <p class="text-center mt-3 mb-0">Already registered? <a href="{% url 'login' %}">Sign in</a></p>
 </section>
 <script>
 (function(){
-  const role=document.getElementById('id_role'), classroom=document.getElementById('id_classroom'), child=document.getElementById('id_child_username');
+  const role=document.getElementById('id_role'), classroom=document.getElementById('id_classroom'), child=document.getElementById('id_child_email');
   function sync(){
     const isParent=role.value==='parent', needsClass=['teacher','student'].includes(role.value);
     document.getElementById('class-field').hidden=!needsClass;
