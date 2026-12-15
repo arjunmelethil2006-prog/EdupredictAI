@@ -1,36 +1,71 @@
+import hashlib
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth import authenticate
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from .models import Classroom, Profile, AcademicRecord, Intervention
 
-class RegistrationForm(UserCreationForm):
-    first_name = forms.CharField(max_length=150, label='Full name')
-    email = forms.EmailField(required=False, label='Email (optional)')
-    role = forms.ChoiceField(choices=[('', 'Choose your role')] + Profile.ROLES)
-    classroom = forms.ModelChoiceField(queryset=Classroom.objects.all(), required=False, empty_label='Choose your class')
-    child_username = forms.CharField(required=False, label='Student username', max_length=150)
-    class Meta:
-        model = User
-        fields = ['role', 'first_name', 'username', 'classroom', 'child_username', 'email', 'password1', 'password2']
-
+class EmailLoginForm(AuthenticationForm):
+    username = forms.EmailField(label='Email ID', max_length=254, widget=forms.EmailInput(attrs={'autocomplete':'email','autofocus':True}))
     def clean(self):
-        data = super().clean()
-        selected = data.get('role')
-        if selected == 'parent':
-            child = User.objects.select_related('profile__classroom').filter(
-                username=data.get('child_username', '').strip(), profile__role='student'
-            ).first()
-            if not child:
-                self.add_error('child_username', 'Enter your child’s registered student username.')
+        email = self.cleaned_data.get('username')
+        password = self.cleaned_data.get('password')
+        if email and password:
+            matches = list(User.objects.filter(email__iexact=email)[:2])
+            if len(matches) == 1:
+                self.user_cache = authenticate(self.request, username=matches[0].username, password=password)
             else:
-                data['child'] = child
-                data['classroom'] = child.profile.classroom
-        elif selected in ('teacher', 'student'):
+                User().set_password(password)
+                self.user_cache = None
+            if self.user_cache is None:
+                raise self.get_invalid_login_error()
+            self.confirm_login_allowed(self.user_cache)
+        return self.cleaned_data
+
+class RegistrationForm(forms.Form):
+    role = forms.ChoiceField(choices=[('', 'Choose your role')] + Profile.ROLES)
+    first_name = forms.CharField(max_length=150, label='Full name')
+    email = forms.EmailField(max_length=254, label='Email ID')
+    classroom = forms.ModelChoiceField(queryset=Classroom.objects.filter(semester__range=(1,6),course__in=[x[0] for x in Classroom.COURSE]), required=False, label='Semester', empty_label='Choose your semester')
+    child_email = forms.EmailField(required=False, label="Child's email ID")
+    password1 = forms.CharField(label='Password', widget=forms.PasswordInput(attrs={'autocomplete':'new-password'}), strip=False)
+    password2 = forms.CharField(label='Confirm password', widget=forms.PasswordInput(attrs={'autocomplete':'new-password'}), strip=False)
+    def clean_email(self):
+        email = self.cleaned_data['email'].lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError('An account already uses this email.')
+        return email
+    def clean(self):
+        data=super().clean()
+        selected=data.get('role')
+        if selected=='parent':
+            matches=list(User.objects.select_related('profile__classroom').filter(email__iexact=data.get('child_email',''),profile__role='student')[:2])
+            if len(matches)!=1:
+                self.add_error('child_email','Enter your child’s registered email ID.')
+            else:
+                data['child']=matches[0]
+                data['classroom']=matches[0].profile.classroom
+        elif selected in ('teacher','student'):
             if not data.get('classroom'):
-                self.add_error('classroom', 'Choose your class.')
-            if data.get('child_username'):
-                self.add_error('child_username', 'Only parents should enter a student username.')
+                self.add_error('classroom','Choose your semester.')
+            if data.get('child_email'):
+                self.add_error('child_email','Only parents should enter a child email.')
+        p=data.get('password1')
+        if p and data.get('password2'):
+            if p!=data['password2']:
+                self.add_error('password2','Passwords do not match.')
+            else:
+                try:
+                    validate_password(p,User(email=data.get('email',''),first_name=data.get('first_name','')))
+                except ValidationError as exc:
+                    self.add_error('password1',exc)
         return data
+    def save(self):
+        d=self.cleaned_data
+        email=d['email']
+        return User.objects.create_user(username='email_'+hashlib.sha256(email.encode()).hexdigest(),email=email,first_name=d['first_name'],password=d['password1'])
 
 class AcademicForm(forms.ModelForm):
     class Meta:
