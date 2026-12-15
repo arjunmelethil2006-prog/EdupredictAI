@@ -1,0 +1,6 @@
+{
+  "buildCommand": "sh deploy/vercel-build.sh",
+  "regions": [
+    "sin1"
+  ]
+}
