@@ -109,3 +109,24 @@ class AccessTests(TestCase):
         self.assertEqual(self.client.get(reverse('teachers')).status_code,200)
         self.client.force_login(self.s)
         self.assertEqual(self.client.get(reverse('teachers')).status_code,403)
+
+    def test_batch_prediction_and_pagination(self):
+        from unittest.mock import patch
+        from .prediction import load_model, predict_many
+        admin=User.objects.create_superuser('batchadmin',email='batch@example.com',password='testing-only-password')
+        users=User.objects.bulk_create([User(username=f'demo_load_{i}',first_name=f'Demo Load {i:04d}',password='!',is_active=False) for i in range(1000)])
+        Profile.objects.bulk_create([Profile(user=u,role='student',classroom=self.a,approved=True) for u in users])
+        AcademicRecord.objects.bulk_create([AcademicRecord(student=u,conducted=100,attended=70,internal=25,assignment=15) for u in users])
+        model=load_model()
+        with patch.object(model,'predict_proba',wraps=model.predict_proba) as inference:
+            self.client.force_login(admin)
+            response=self.client.get(reverse('dashboard'))
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.context['scored'],1000)
+            self.assertEqual(len(response.context['rows']),50)
+            self.assertEqual(inference.call_count,1)
+        response=self.client.get(reverse('dashboard'),{'q':'Demo Load 0999'})
+        self.assertEqual(len(response.context['rows']),1)
+        self.assertEqual(response.context['rows'][0]['student'].first_name,'Demo Load 0999')
+        response=self.client.get(reverse('dashboard'),{'page':2})
+        self.assertEqual(response.context['page_obj'].number,2)
