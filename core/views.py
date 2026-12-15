@@ -1,12 +1,16 @@
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, HttpResponse
+from django.utils import timezone
+from django.db.models import Q
+from collections import defaultdict
+import csv
 from django.contrib import messages
 from django.db import transaction, IntegrityError
 from django.views.decorators.http import require_POST
-from .models import Profile, Classroom, AcademicRecord, Intervention
-from .forms import RegistrationForm, AcademicForm, ClassroomForm, RuleForm, InterventionForm
+from .models import Profile, Classroom, AcademicRecord, Intervention, AcademicSnapshot, ClassEvent
+from .forms import RegistrationForm, AcademicForm, ClassroomForm, RuleForm, InterventionForm, EventForm, ProfileForm
 from .prediction import predict, forecast, metrics
 
 def role(user):
@@ -52,16 +56,109 @@ def summary(student):
     f=forecast(rec.conducted,rec.attended,c.planned_classes,c.target,c.condonation_min) if rec else None
     return {'student':student,'record':rec,'risk':predict(rec),'forecast':f,'classroom':c}
 
+def scoped_events(user):
+    r=role(user)
+    qs=ClassEvent.objects.select_related('classroom','teacher')
+    if r=='admin': return qs
+    if r in ('teacher','student','parent'): return qs.filter(classroom=user.profile.classroom)
+    return qs.none()
+
+def mark_percent(record):
+    if record and record.internal is not None and record.assignment is not None:
+        return round(float(record.internal+record.assignment)/60*100,1)
+    return None
+
+def chart_data(student_ids):
+    # Each day's latest update for each student, then daily averages of recorded updates.
+    snapshots=AcademicSnapshot.objects.filter(student_id__in=student_ids).select_related('student').order_by('-created_at','-pk')[:2000]
+    per_day={}
+    for s in snapshots:
+        day=timezone.localtime(s.created_at).date().isoformat()
+        per_day.setdefault((day,s.student_id),s)
+    grouped=defaultdict(list)
+    for (day,_),s in per_day.items(): grouped[day].append(s)
+    data={'labels':[],'attendance':[],'marks':[]}
+    for day,records in sorted(grouped.items())[-14:]:
+        attendance=[100*s.attended/s.conducted for s in records if s.conducted]
+        marks=[mark_percent(s) for s in records if mark_percent(s) is not None]
+        data['labels'].append(day)
+        data['attendance'].append(round(sum(attendance)/len(attendance),1) if attendance else None)
+        data['marks'].append(round(sum(marks)/len(marks),1) if marks else None)
+    return data
+
 @login_required
 def dashboard(request):
     r=role(request.user)
     if r=='pending': return render(request,'core/pending.html',{'role':'pending'})
-    rows=[summary(s) for s in students_for(request.user)]
+    students=students_for(request.user)
+    selected_class=request.GET.get('semester','')
+    if r=='admin' and selected_class.isdigit(): students=students.filter(profile__classroom_id=int(selected_class))
+    rows=[summary(s) for s in students]
+    for row in rows: row['marks_pct']=mark_percent(row['record'])
     counts={k:sum(x['risk']['label']==k for x in rows) for k in ['At Risk','Needs Attention','Not at Risk']}
+    scored=sum(counts.values())
     values=[x['record'].attendance for x in rows if x['record'] and x['record'].attendance is not None]
-    context={'role':r,'rows':rows,'total':len(rows),'at_risk':counts['At Risk'],'attention':counts['Needs Attention'],'safe':counts['Not at Risk'],'risk_pct':round(100*counts['At Risk']/len(rows)) if rows else 0,'attention_pct':round(100*counts['Needs Attention']/len(rows)) if rows else 0,'safe_pct':round(100*counts['Not at Risk']/len(rows)) if rows else 0,'average':round(sum(values)/len(values),1) if values else None,'pending_count':pending_for(request.user).count(),'teacher_count':Profile.objects.filter(role='teacher',approved=True).count() if r=='admin' else None,'metrics':metrics() if r=='admin' else {},'personal':rows[0] if r in ('student','parent') and rows else None}
+    marks=[x['marks_pct'] for x in rows if x['marks_pct'] is not None]
+    ids=[x['student'].pk for x in rows]
+    context={'role':r,'rows':rows,'total':len(rows),'at_risk':counts['At Risk'],'attention':counts['Needs Attention'],'safe':counts['Not at Risk'],'scored':scored,'unscored':len(rows)-scored,'risk_pct':round(100*counts['At Risk']/scored) if scored else 0,'attention_pct':round(100*counts['Needs Attention']/scored) if scored else 0,'safe_pct':round(100*counts['Not at Risk']/scored) if scored else 0,'average':round(sum(values)/len(values),1) if values else None,'average_marks':round(sum(marks)/len(marks),1) if marks else None,'pending_count':pending_for(request.user).count(),'teacher_count':Profile.objects.filter(role='teacher',approved=True).count() if r=='admin' else None,'metrics':metrics() if r=='admin' else {},'personal':rows[0] if r in ('student','parent') and rows else None,'chart':chart_data(ids),'recent':AcademicSnapshot.objects.filter(student_id__in=ids).select_related('student','recorded_by').order_by('-created_at')[:5],'events':scoped_events(request.user).filter(due_date__gte=timezone.localdate())[:5],'classes':Classroom.objects.all() if r=='admin' else [],'selected_class':selected_class,'top_students':sorted([x for x in rows if x['marks_pct'] is not None],key=lambda x:x['marks_pct'],reverse=True)[:5]}
     if r in ('student','parent') and rows: context['notes']=rows[0]['student'].interventions.select_related('teacher')[:10]
     return render(request,'core/dashboard.html',context)
+
+@login_required
+def report(request):
+    if role(request.user)=='pending': return HttpResponseForbidden()
+    students=students_for(request.user)
+    semester=request.GET.get('semester','')
+    if role(request.user)=='admin' and semester.isdigit(): students=students.filter(profile__classroom_id=int(semester))
+    response=HttpResponse(content_type='text/csv')
+    response['Content-Disposition']='attachment; filename="edupredict-academic-report.csv"'
+    writer=csv.writer(response)
+    writer.writerow(['Student','Semester','Attendance %','Internal /40','Assignment /20','Academic risk','Projected attendance %'])
+    def cell(value):
+        value=str(value) if value is not None else ''
+        return "'"+value if value.startswith(('=','+','-','@','\t','\r')) else value
+    for student in students:
+        item=summary(student); rec=item['record']; forecast_data=item['forecast']
+        writer.writerow([cell(student.get_full_name()),cell(item['classroom']),round(rec.attendance,1) if rec and rec.attendance is not None else '',rec.internal if rec else '',rec.assignment if rec else '',item['risk']['label'],forecast_data['trend'] if forecast_data else ''])
+    return response
+
+@login_required
+def events(request):
+    r=role(request.user)
+    if r=='pending': return HttpResponseForbidden()
+    form=EventForm(request.POST or None) if r=='teacher' else None
+    if request.method=='POST':
+        if r!='teacher': return HttpResponseForbidden()
+        if form.is_valid():
+            event=form.save(commit=False)
+            event.teacher=request.user
+            event.classroom=request.user.profile.classroom
+            event.save()
+            messages.success(request,'Class event published.')
+            return redirect('events')
+    return render(request,'core/events.html',{'role':r,'form':form,'events':scoped_events(request.user)})
+
+@login_required
+@require_POST
+def delete_event(request,pk):
+    if role(request.user)!='teacher': return HttpResponseForbidden()
+    event=get_object_or_404(scoped_events(request.user),pk=pk,teacher=request.user)
+    event.delete()
+    messages.success(request,'Event removed.')
+    return redirect('events')
+
+@login_required
+def profile_settings(request):
+    r=role(request.user)
+    form=ProfileForm(request.POST or None,instance=request.user)
+    if request.method=='POST' and form.is_valid():
+        form.save(); messages.success(request,'Profile updated.'); return redirect('profile_settings')
+    return render(request,'core/profile.html',{'role':r,'form':form})
+
+@login_required
+def teachers(request):
+    if role(request.user)!='admin': return HttpResponseForbidden()
+    return render(request,'core/teachers.html',{'role':'admin','teachers':Profile.objects.filter(role='teacher').select_related('user','classroom')})
 
 @login_required
 def approvals(request):
@@ -101,7 +198,11 @@ def edit_record(request,pk):
         if form.cleaned_data['conducted']>student.profile.classroom.planned_classes:
             form.add_error('conducted','Cannot exceed the planned classes. Ask admin to update the class plan.')
         else:
-            form.save(); messages.success(request,'Academic record saved. Risk recalculated.'); return redirect('dashboard')
+            with transaction.atomic():
+                saved=form.save()
+                AcademicSnapshot.objects.create(student=student,recorded_by=request.user,conducted=saved.conducted,attended=saved.attended,internal=saved.internal,assignment=saved.assignment)
+            messages.success(request,'Academic record saved. Risk recalculated.')
+            return redirect('dashboard')
     return render(request,'core/form.html',{'role':'teacher','form':form,'heading':f'Update academics — {student.get_full_name() or student.username}'})
 
 @login_required
